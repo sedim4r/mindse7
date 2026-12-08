@@ -50,7 +50,7 @@ table{width:100%;border-collapse:collapse;font-size:12px}td{padding:9px 4px;bord
   <div class="card"><div class="label">Saldo-base restante</div><div class="metric" id="balanceMetric">—</div></div>
   <div class="card"><div class="label">Pagamentos registrados</div><div class="metric" id="countMetric">—</div></div>
  </div>
- <div class="section">Próximo compromisso</div><div class="card next" id="nextCard"></div>
+ <div class="section">Próximos compromissos</div><div class="card" id="nextCard"></div>
  <div class="section">Resumo do contrato</div><div class="card" id="summary"></div>
  <div class="note">Os valores-base são os do contrato. Correções pelo INCC-DI e demais encargos devem ser lançados conforme os boletos. O saldo-base não representa o saldo oficial atualizado da incorporadora.</div>
  <button class="primary" onclick="openPayment()">＋ Registrar pagamento</button>
@@ -85,14 +85,15 @@ table{width:100%;border-collapse:collapse;font-size:12px}td{padding:9px 4px;bord
  <button data-view="finance" onclick="showView('finance',this)"><b>▤</b>Financeiro</button>
 </nav>
 <div class="modal" id="paymentModal" onclick="if(event.target===this)closePayment()"><div class="sheet">
- <h3>Registrar pagamento</h3>
+ <h3 id="paymentModalTitle">Registrar pagamento</h3>
  <form id="paymentForm" onsubmit="savePayment(event)">
+  <input id="editingPaymentId" type="hidden">
   <label>Obrigação contratual</label><select id="obligation"></select>
   <div class="row"><div><label>Valor-base (R$)</label><input id="baseValue" type="number" step="0.01" min="0"></div><div><label>Valor pago (R$)</label><input id="paidValue" type="number" step="0.01" min="0" required></div></div>
   <div class="row"><div><label>Data do pagamento</label><input id="paidDate" type="date" required></div><div><label>Vencimento</label><input id="dueDate" type="date" readonly></div></div>
   <label>Correção/encargos incluídos (R$)</label><input id="adjustment" type="number" step="0.01" min="0" value="0">
   <label>Observações</label><textarea id="paymentNotes" rows="2" placeholder="Ex.: boleto Vanguard, INCC-DI..."></textarea>
-  <button class="primary" type="submit">Salvar pagamento</button><button type="button" class="link" onclick="closePayment()">Cancelar</button>
+  <button class="primary" type="submit" id="savePaymentButton">Salvar pagamento</button><button type="button" class="link" onclick="closePayment()">Cancelar</button>
  </form>
 </div></div>
 <script>
@@ -113,7 +114,12 @@ function fmtDate(s){if(!s)return'—';let [y,m,d]=s.split('-');return `${d}/${m}
 function paidFor(item){return data.payments.filter(p=>p.itemId===item.id).reduce((s,p)=>s+Number(p.paidValue),0)+(item.paid&&!data.payments.some(p=>p.itemId===item.id)?Number(item.paidValue||item.base):0)}
 function isPaid(i){return paidFor(i)>=Number(i.base)-0.01}
 function totalPaid(){return data.items.reduce((s,i)=>s+paidFor(i),0)}
-function nextItem(){return data.items.filter(i=>!isPaid(i)).sort((a,b)=>a.due.localeCompare(b.due))[0]}
+function nextItems(){
+ const pending=data.items.filter(i=>!isPaid(i)).sort((a,b)=>a.due.localeCompare(b.due));
+ if(!pending.length)return [];
+ const firstDate=pending[0].due;
+ return pending.filter(i=>i.due===firstDate);
+}
 function render(){
  let paid=totalPaid(),pct=Math.min(100,paid/PRICE*100),next=nextItem();
  document.getElementById('paidMetric').textContent=brl(paid);
@@ -122,7 +128,10 @@ function render(){
  document.getElementById('countMetric').textContent=data.items.filter(isPaid).length+' / '+data.items.length;
  document.getElementById('progressFill').style.width=pct+'%';
  document.getElementById('progressText').textContent=pct.toLocaleString('pt-BR',{maximumFractionDigits:1})+'% do preço-base pago';
- document.getElementById('nextCard').innerHTML=next?`<div><strong>${next.label}</strong><small>Vencimento ${fmtDate(next.due)}</small></div><div style="text-align:right"><b>${brl(next.base)}</b><small>valor-base</small></div>`:'<strong>Não há parcelas pendentes.</strong>';
+ const upcoming=nextItems();
+ document.getElementById('nextCard').innerHTML=upcoming.length
+  ? `<div style="display:grid;gap:12px">${upcoming.map(i=>`<div class="next"><div><strong>${i.label}</strong><small>Vencimento ${fmtDate(i.due)}</small></div><div style="text-align:right"><b>${brl(i.base)}</b><small>valor-base</small></div></div>`).join('')}<div style="border-top:1px solid var(--line);padding-top:10px;display:flex;justify-content:space-between;font-weight:750"><span>Total no vencimento</span><span>${brl(upcoming.reduce((s,i)=>s+i.base,0))}</span></div></div>`
+  : '<strong>Não há parcelas pendentes.</strong>';
  let types={};data.items.forEach(i=>types[i.type]=(types[i.type]||0)+(isPaid(i)?1:0));
  document.getElementById('summary').innerHTML=`<table><tr><td>Entrada</td><td>${isPaid(data.items[0])?'Paga':'Pendente'}</td></tr><tr><td>Parcelas mensais</td><td>${types.Mensal||0} / 41 pagas</td></tr><tr><td>Balões</td><td>${types['Balão']||0} / 6 pagos</td></tr><tr><td>Conclusão</td><td>${isPaid(data.items.find(i=>i.id==='final'))?'Paga':'Pendente'}</td></tr></table>`;
  let registered=data.payments.reduce((s,p)=>s+Number(p.paidValue),0);
@@ -134,15 +143,61 @@ let currentFilter='all';
 function renderSchedule(filter){currentFilter=filter;let list=document.getElementById('scheduleList');let arr=[...data.items].sort((a,b)=>a.due.localeCompare(b.due)).filter(i=>filter==='all'||(filter==='paid'?isPaid(i):!isPaid(i)));
  list.innerHTML=arr.map(i=>`<div class="item"><div><strong>${i.label}</strong><small>${fmtDate(i.due)} · ${i.type}</small></div><div class="amount">${brl(i.base)}<div class="subamount">${isPaid(i)?'<span style="color:#16845b">Paga</span>':'<span style="color:#a96908">Pendente</span>'}</div></div></div>`).join('')||'<div class="empty">Nenhuma parcela nesta seleção.</div>'}
 function filterSchedule(f){renderSchedule(f)}
-function renderPayments(){let el=document.getElementById('paymentList');let rows=data.payments.slice().sort((a,b)=>b.paidDate.localeCompare(a.paidDate));el.innerHTML=rows.map(p=>`<div class="item"><div><strong>${p.label}</strong><small>Pago em ${fmtDate(p.paidDate)} · Venc. ${fmtDate(p.due)}</small></div><div class="amount">${brl(p.paidValue)}<div class="subamount">Base ${brl(p.base)} · Ajuste ${brl(p.adjustment)}</div></div></div>`).join('')||'<div class="empty">Ainda não há pagamentos adicionais registrados.</div>'}
+function renderPayments(){
+ let el=document.getElementById('paymentList');
+ let rows=data.payments.slice().sort((a,b)=>b.paidDate.localeCompare(a.paidDate));
+ el.innerHTML=rows.map(p=>`<div class="item" style="align-items:flex-start"><div style="min-width:0;flex:1"><strong>${p.label}</strong><small>Pago em ${fmtDate(p.paidDate)} · Venc. ${fmtDate(p.due)}</small><small>Base ${brl(p.base)} · Ajustes ${brl(p.adjustment)}${p.notes?' · '+escapeHtml(p.notes):''}</small><div class="row" style="margin-top:8px"><button class="secondary" onclick="editPayment('${p.id}')">Editar</button><button class="secondary" onclick="deletePayment('${p.id}')">Excluir</button></div></div><div class="amount">${brl(p.paidValue)}</div></div>`).join('')||'<div class="empty">Ainda não há pagamentos adicionais registrados.</div>';
+}
+function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function fillObligations(){let sel=document.getElementById('obligation');if(!sel)return;let old=sel.value;sel.innerHTML=data.items.filter(i=>!isPaid(i)).sort((a,b)=>a.due.localeCompare(b.due)).map(i=>`<option value="${i.id}">${i.label} · ${fmtDate(i.due)}</option>`).join('');if(old&&[...sel.options].some(o=>o.value===old))sel.value=old;updateForm()}
 function updateForm(){let i=data.items.find(x=>x.id===document.getElementById('obligation').value);if(!i)return;document.getElementById('baseValue').value=i.base;document.getElementById('paidValue').value=i.base;document.getElementById('dueDate').value=i.due;document.getElementById('adjustment').value=0}
 document.getElementById('obligation').addEventListener('change',updateForm);
-function openPayment(){fillObligations();document.getElementById('paidDate').value=dateISO(new Date());document.getElementById('paymentModal').classList.add('show')}
+function openPayment(){
+ document.getElementById('paymentForm').reset();
+ document.getElementById('editingPaymentId').value='';
+ document.getElementById('paymentModalTitle').textContent='Registrar pagamento';
+ document.getElementById('savePaymentButton').textContent='Salvar pagamento';
+ fillObligations();
+ document.getElementById('paidDate').value=dateISO(new Date());
+ document.getElementById('paymentModal').classList.add('show');
+}
+function editPayment(id){
+ const p=data.payments.find(x=>x.id===id);if(!p)return;
+ document.getElementById('paymentForm').reset();
+ document.getElementById('editingPaymentId').value=p.id;
+ document.getElementById('paymentModalTitle').textContent='Editar pagamento';
+ document.getElementById('savePaymentButton').textContent='Salvar alterações';
+ const sel=document.getElementById('obligation');
+ sel.innerHTML=data.items.map(i=>`<option value="${i.id}">${i.label} · ${fmtDate(i.due)}</option>`).join('');
+ sel.value=p.itemId;
+ document.getElementById('baseValue').value=p.base;
+ document.getElementById('paidValue').value=p.paidValue;
+ document.getElementById('paidDate').value=p.paidDate;
+ document.getElementById('dueDate').value=p.due;
+ document.getElementById('adjustment').value=p.adjustment||0;
+ document.getElementById('paymentNotes').value=p.notes||'';
+ document.getElementById('paymentModal').classList.add('show');
+}
+function deletePayment(id){
+ const p=data.payments.find(x=>x.id===id);if(!p)return;
+ if(!confirm(`Excluir o registro de ${p.label}, no valor de ${brl(p.paidValue)}?`))return;
+ data.payments=data.payments.filter(x=>x.id!==id);persist();
+}
 function closePayment(){document.getElementById('paymentModal').classList.remove('show')}
-function savePayment(e){e.preventDefault();let i=data.items.find(x=>x.id===document.getElementById('obligation').value);if(!i)return;let paidValue=Number(document.getElementById('paidValue').value);let base=Number(document.getElementById('baseValue').value);let adjustment=Number(document.getElementById('adjustment').value||0);if(paidValue<=0){alert('Informe um valor pago válido.');return}
- data.payments.push({itemId:i.id,label:i.label,due:i.due,base,paidValue,adjustment,paidDate:document.getElementById('paidDate').value,notes:document.getElementById('paymentNotes').value});
- closePayment();document.getElementById('paymentForm').reset();persist()}
+function savePayment(e){
+ e.preventDefault();
+ const editingId=document.getElementById('editingPaymentId').value;
+ let i=data.items.find(x=>x.id===document.getElementById('obligation').value);if(!i)return;
+ let paidValue=Number(document.getElementById('paidValue').value);
+ let base=Number(document.getElementById('baseValue').value);
+ let adjustment=Number(document.getElementById('adjustment').value||0);
+ let paidDate=document.getElementById('paidDate').value;
+ if(paidValue<=0||base<=0||!paidDate){alert('Confira os valores e a data do pagamento.');return}
+ const record={id:editingId||('p'+Date.now()),itemId:i.id,label:i.label,due:i.due,base,paidValue,adjustment,paidDate,notes:document.getElementById('paymentNotes').value};
+ if(editingId){const index=data.payments.findIndex(p=>p.id===editingId);if(index>=0)data.payments[index]=record;}
+ else data.payments.push(record);
+ closePayment();document.getElementById('paymentForm').reset();persist();
+}
 function showView(id,btn){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b===btn))}
 function exportBackup(){let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='backup-mindse7-unidade-2206.json';a.click();URL.revokeObjectURL(a.href)}
 function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(!x.items||!x.payments)throw 0;data=x;persist();alert('Backup importado.')}catch(err){alert('Arquivo de backup inválido.')}};r.readAsText(f);e.target.value=''}
