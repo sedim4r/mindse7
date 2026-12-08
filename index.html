@@ -121,7 +121,7 @@ function nextItems(){
  return pending.filter(i=>i.due===firstDate);
 }
 function render(){
- let paid=totalPaid(),pct=Math.min(100,paid/PRICE*100),next=nextItem();
+ let paid=totalPaid(),pct=Math.min(100,paid/PRICE*100),next=nextItems()[0];
  document.getElementById('paidMetric').textContent=brl(paid);
  document.getElementById('nextMetric').textContent=next?fmtDate(next.due):'—';
  document.getElementById('balanceMetric').textContent=brl(Math.max(0,PRICE-data.items.reduce((s,i)=>s+Math.min(i.base,paidFor(i)),0)));
