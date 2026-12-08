@@ -1,0 +1,19 @@
+MINDSE7 — PWA da Unidade 2206
+
+PUBLICAÇÃO
+1. Crie um repositório no GitHub chamado mindse7 (pode ser público).
+2. Envie todos os arquivos e a pasta icons deste pacote para a raiz do repositório.
+3. No GitHub, abra Settings > Pages.
+4. Em Build and deployment, selecione Deploy from a branch; escolha main e /(root); salve.
+5. Aguarde a publicação e abra o endereço HTTPS indicado pelo GitHub Pages no Safari do iPhone.
+6. No Safari, toque em Compartilhar > Adicionar à Tela de Início.
+
+PRIVACIDADE
+- O código do app é hospedado estaticamente.
+- Os registros financeiros são guardados no armazenamento local do navegador (localStorage).
+- Não há login, servidor de dados ou sincronização.
+- Exporte backups pela aba Financeiro. Não publique backups com dados pessoais no repositório.
+- Se limpar os dados do Safari, poderá perder os registros locais.
+
+OBSERVAÇÃO
+A hospedagem estática requer uma conta GitHub e a publicação precisa ser ativada pelo proprietário da conta. Este pacote ainda não está publicado na internet.
