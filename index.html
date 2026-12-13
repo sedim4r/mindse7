@@ -67,7 +67,16 @@ table{width:100%;border-collapse:collapse;font-size:12px}td{padding:9px 4px;bord
  <div id="paymentList" style="margin-top:12px"></div>
 </section>
 <section class="view" id="finance">
- <div class="section" style="margin-top:4px">Visão financeira</div>
+ <div class="section" style="margin-top:4px">Minhas unidades</div>
+ <div class="card">
+  <label>Unidade selecionada</label><select id="unitSelect" onchange="switchUnit(this.value)"></select>
+  <div class="note">Cada unidade mantém seu próprio cronograma, pagamentos, índices e conferências neste aparelho. Os dados não são compartilhados entre compradores nem enviados para a nuvem.</div>
+  <div class="section" style="margin:12px 0 8px">Cadastrar outra unidade</div>
+  <label>Número da unidade</label><input id="newUnitNumber" inputmode="numeric" placeholder="Ex.: 1804">
+  <button class="primary" onclick="createUnit()">＋ Criar unidade com modelo MINDSE7</button>
+  <div class="note">A nova unidade será criada com o modelo contratual padrão e todas as parcelas inicialmente pendentes. Confira os valores com o contrato antes de utilizar o controle financeiro.</div>
+ </div>
+ <div class="section">Visão financeira</div>
  <div class="card" id="financeSummary"></div>
  <div class="section">Controle do INCC-DI</div>
  <div class="card">
@@ -111,8 +120,15 @@ table{width:100%;border-collapse:collapse;font-size:12px}td{padding:9px 4px;bord
  </form>
 </div></div>
 <script>
-const KEY='mindse7_unit2206_v1';
-const PRICE=347890;
+let KEY='mindse7_unit2206_v1';
+let PRICE=347890;
+const UNITS_KEY='mindse7_units_registry_v1';
+let units;try{units=JSON.parse(localStorage.getItem(UNITS_KEY))||null}catch(e){units=null}
+if(!units){units=[{id:'2206',number:'2206',name:'Unidade 2206',key:'mindse7_unit2206_v1',indexKey:'mindse7_unit2206_indices_v1',price:347890}];localStorage.setItem(UNITS_KEY,JSON.stringify(units));}
+let activeUnitId=localStorage.getItem('mindse7_active_unit_v1')||'2206';
+if(!units.some(u=>u.id===activeUnitId))activeUnitId=units[0].id;
+function activeUnit(){return units.find(u=>u.id===activeUnitId)||units[0];}
+function persistUnits(){localStorage.setItem(UNITS_KEY,JSON.stringify(units));}
 const brl=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const dateISO=d=>d.toISOString().slice(0,10);
 function makeInitial(){
@@ -122,8 +138,12 @@ function makeInitial(){
  items.push({id:'final',type:'Conclusão',label:'Parcela de conclusão',due:'2029-08-31',base:238410,paid:false,paidValue:null,paidDate:null});
  return {items,payments:[]};
 }
+KEY=activeUnit().key;PRICE=Number(activeUnit().price||347890);
 let data;try{data=JSON.parse(localStorage.getItem(KEY))||makeInitial()}catch(e){data=makeInitial()}
 function persist(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+function renderUnitControls(){const sel=document.getElementById('unitSelect');if(sel){sel.innerHTML=units.map(u=>`<option value="${u.id}">${u.name}</option>`).join('');sel.value=activeUnitId;}}
+function switchUnit(id){if(!units.some(u=>u.id===id))return;localStorage.setItem(KEY,JSON.stringify(data));activeUnitId=id;localStorage.setItem('mindse7_active_unit_v1',id);const u=activeUnit();KEY=u.key;PRICE=Number(u.price||347890);try{data=JSON.parse(localStorage.getItem(KEY))||makeInitial()}catch(e){data=makeInitial()}INDEX_KEY=u.indexKey;try{indexData=JSON.parse(localStorage.getItem(INDEX_KEY))||{points:[],audits:[]}}catch(e){indexData={points:[],audits:[]}}render();renderIndices();renderUnitControls();document.querySelector('header .unit').textContent='UNIDADE '+u.number+' · CURITIBA';document.title='MINDSE7 • Unidade '+u.number;}
+function createUnit(){const raw=document.getElementById('newUnitNumber').value.trim();if(!/^\d{1,6}$/.test(raw)){alert('Informe um número de unidade válido.');return;}if(units.some(u=>u.number===raw)){alert('Essa unidade já está cadastrada neste aparelho.');return;}const id='u'+raw;const u={id,number:raw,name:'Unidade '+raw,key:'mindse7_'+id+'_data_v1',indexKey:'mindse7_'+id+'_indices_v1',price:347890};units.push(u);persistUnits();const fresh=makeInitial();fresh.items.forEach(i=>{i.paid=false;i.paidValue=null;i.paidDate=null;});localStorage.setItem(u.key,JSON.stringify(fresh));localStorage.setItem(u.indexKey,JSON.stringify({points:[],audits:[]}));document.getElementById('newUnitNumber').value='';switchUnit(id);alert('Unidade '+raw+' criada. Confira os dados contratuais antes de registrar pagamentos.');}
 function fmtDate(s){if(!s)return'—';let [y,m,d]=s.split('-');return `${d}/${m}/${y}`}
 function paidFor(item){return data.payments.filter(p=>p.itemId===item.id).reduce((s,p)=>s+Number(p.paidValue),0)+(item.paid&&!data.payments.some(p=>p.itemId===item.id)?Number(item.paidValue||item.base):0)}
 function isPaid(i){return paidFor(i)>=Number(i.base)-0.01}
@@ -213,12 +233,12 @@ function savePayment(e){
  closePayment();document.getElementById('paymentForm').reset();persist();
 }
 function showView(id,btn){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===id));document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b===btn))}
-function exportBackup(){let blob=new Blob([JSON.stringify({version:3,data,indexData},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='backup-mindse7-unidade-2206.json';a.click();URL.revokeObjectURL(a.href)}
+function exportBackup(){let blob=new Blob([JSON.stringify({version:4,unit:activeUnit(),data,indexData},null,2)],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='backup-mindse7-unidade-'+activeUnit().number+'.json';a.click();URL.revokeObjectURL(a.href)}
 function importBackup(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let x=JSON.parse(r.result);if(x.data&&x.data.items&&x.data.payments){data=x.data;if(x.indexData)indexData=x.indexData;}else if(x.items&&x.payments){data=x;}else throw 0;localStorage.setItem(INDEX_KEY,JSON.stringify(indexData));persist();renderIndices();alert('Backup importado.')}catch(err){alert('Arquivo de backup inválido.')}};r.readAsText(f);e.target.value=''}
 function resetData(){if(confirm('Restaurar os dados iniciais? Os registros adicionados neste aparelho serão apagados.')){data=makeInitial();persist()}}
 
 // Índices e conferências ficam em chave separada para preservar os pagamentos existentes.
-const INDEX_KEY='mindse7_unit2206_indices_v1';
+let INDEX_KEY=activeUnit().indexKey;
 let indexData;try{indexData=JSON.parse(localStorage.getItem(INDEX_KEY))||{points:[],audits:[]}}catch(e){indexData={points:[],audits:[]}}
 function saveIndex(){const d=document.getElementById('indexDate').value,v=Number(document.getElementById('indexValue').value);if(!d||!v||v<=0){alert('Informe uma data e um número-índice válido.');return}const old=indexData.points.findIndex(x=>x.date===d);const rec={date:d,value:v};if(old>=0)indexData.points[old]=rec;else indexData.points.push(rec);indexData.points.sort((a,b)=>a.date.localeCompare(b.date));persistIndices();document.getElementById('indexValue').value='';}
 function persistIndices(){localStorage.setItem(INDEX_KEY,JSON.stringify(indexData));renderIndices()}
@@ -228,7 +248,10 @@ function interpolateIndex(date){const pts=indexData.points.slice().sort((a,b)=>a
 function addDaysISO(date,days){const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+days);return dateISO(d)}
 function auditBoleto(){const item=data.items.find(i=>i.id===document.getElementById('auditItem').value);const due=document.getElementById('auditDue').value;const amount=Number(document.getElementById('auditAmount').value);const out=document.getElementById('auditResult');if(!item||!due||!amount){alert('Informe a parcela, o vencimento e o valor do boleto.');return}const baseDate='2025-12-26',cutoff=addDaysISO(due,-60);const baseIdx=interpolateIndex(baseDate),targetIdx=interpolateIndex(cutoff);if(!baseIdx||!targetIdx){out.innerHTML='<div class="note">Não há índices cadastrados suficientes para estimar. Cadastre pontos que cubram 26/12/2025 e '+fmtDate(cutoff)+'.</div>';return}const factor=targetIdx/baseIdx;const estimate=item.base*factor;const diff=amount-estimate;const pct=(factor-1)*100;indexData.audits.unshift({itemId:item.id,label:item.label,due,amount,cutoff,estimate,diff,pct,at:new Date().toISOString()});localStorage.setItem(INDEX_KEY,JSON.stringify(indexData));out.innerHTML=`<div class="card" style="background:#edf2f7"><table><tr><td>Data de corte (venc. - 60 dias)</td><td>${fmtDate(cutoff)}</td></tr><tr><td>Fator estimado</td><td>${factor.toFixed(8).replace('.',',')}</td></tr><tr><td>Variação acumulada estimada</td><td>${pct.toFixed(4).replace('.',',')}%</td></tr><tr><td>Valor estimado</td><td>${brl(estimate)}</td></tr><tr><td>Valor do boleto</td><td>${brl(amount)}</td></tr><tr><td>Diferença (boleto - estimativa)</td><td>${brl(diff)}</td></tr></table><div class="note">Estimativa matemática por interpolação linear entre os pontos cadastrados. Diferenças podem decorrer do critério efetivo de pró-rata, arredondamentos ou metodologia da incorporadora.</div></div>`;}
 renderIndices();
+renderUnitControls();
 render();
+document.querySelector('header .unit').textContent='UNIDADE '+activeUnit().number+' · CURITIBA';
+document.title='MINDSE7 • Unidade '+activeUnit().number;
 </script>
 <script>
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
